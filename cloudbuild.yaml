@@ -7,7 +7,7 @@ steps:
       - 'functions'
       - 'deploy'
       - 'adagio-visitor-ids-updater'
-      - '--runtime=python39'
+      - '--runtime=python312'
       - '--trigger-http'
       - '--entry-point=adagio_visitor_ids_updater'
       - '--source=.'

@@ -6,9 +6,9 @@
 set -e
 
 # Configuration - Update these values for your project
-PROJECT_ID="your-project-id"
+PROJECT_ID="retail-api-397423"
 REGION="us-central1"
-SERVICE_ACCOUNT_EMAIL="your-service-account@your-project-id.iam.gserviceaccount.com"
+SERVICE_ACCOUNT_EMAIL="adagio-service-account@retail-api-397423.iam.gserviceaccount.com"
 FUNCTION_NAME="adagio-visitor-ids-updater"
 SCHEDULER_JOB_NAME="adagio-visitor-ids-daily"
 
@@ -29,7 +29,7 @@ gcloud services enable cloudbuild.googleapis.com
 # Deploy the Cloud Function
 echo "☁️ Deploying Cloud Function..."
 gcloud functions deploy $FUNCTION_NAME \
-  --runtime python39 \
+  --runtime python312 \
   --trigger-http \
   --entry-point adagio_visitor_ids_updater \
   --source . \
