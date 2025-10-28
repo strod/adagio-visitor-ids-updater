@@ -1,0 +1,41 @@
+# Cloud Build configuration for deploying the Cloud Function
+steps:
+  # Deploy the Cloud Function
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'functions'
+      - 'deploy'
+      - 'adagio-visitor-ids-updater'
+      - '--runtime=python39'
+      - '--trigger-http'
+      - '--entry-point=adagio_visitor_ids_updater'
+      - '--source=.'
+      - '--memory=256MB'
+      - '--timeout=540s'
+      - '--region=${_REGION}'
+      - '--project=${_PROJECT_ID}'
+
+  # Create or update Cloud Scheduler job
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'scheduler'
+      - 'jobs'
+      - 'create'
+      - 'http'
+      - 'adagio-visitor-ids-daily'
+      - '--schedule=0 2 * * *'
+      - '--uri=https://${_REGION}-${_PROJECT_ID}.cloudfunctions.net/adagio-visitor-ids-updater'
+      - '--http-method=POST'
+      - '--oidc-service-account-email=${_SERVICE_ACCOUNT_EMAIL}'
+      - '--project=${_PROJECT_ID}'
+
+# Substitution variables - set these when triggering the build
+substitutions:
+  _REGION: 'us-central1'
+  _PROJECT_ID: 'your-project-id'
+  _SERVICE_ACCOUNT_EMAIL: 'your-service-account@your-project-id.iam.gserviceaccount.com'
+
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -1,0 +1,31 @@
+# Cloud Scheduler configuration for daily execution
+# This file can be used to manually create the scheduler job
+
+# Job configuration
+name: adagio-visitor-ids-daily
+description: "Daily job to update visitor IDs in Firestore"
+schedule: "0 2 * * *"  # Run daily at 2 AM UTC
+timeZone: "UTC"
+
+# HTTP target configuration
+httpTarget:
+  uri: "https://REGION-PROJECT_ID.cloudfunctions.net/adagio-visitor-ids-updater"
+  httpMethod: "POST"
+  headers:
+    Content-Type: "application/json"
+  
+  # OIDC authentication
+  oidcToken:
+    serviceAccountEmail: "SERVICE_ACCOUNT_EMAIL"
+    audience: "https://REGION-PROJECT_ID.cloudfunctions.net/adagio-visitor-ids-updater"
+
+# Job state
+state: "ENABLED"
+
+# Retry configuration
+retryConfig:
+  retryCount: 3
+  maxRetryDuration: "600s"
+  minBackoffDuration: "5s"
+  maxBackoffDuration: "60s"
+  maxDoublings: 5
