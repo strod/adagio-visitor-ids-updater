@@ -10,7 +10,8 @@ This function:
 3. Provides comprehensive logging for monitoring and debugging
 
 Firestore Structure (Optimized for Lookup API):
-- Collection: 'adagio-teas-visitor-ids'
+- Database: 'adagio-teas-visitor-ids' (Firestore Native Mode)
+- Collection: 'visitor-mappings'
 - Document ID: user_id (for O(1) lookup performance)
 - Document fields:
   - visitor_id: The visitor ID to return
@@ -129,11 +130,11 @@ def update_firestore_database(user_visitor_pairs: List[Dict[str, Any]]) -> None:
     logger.info(f"Starting Firestore update with {len(user_visitor_pairs)} records")
     
     try:
-        # Initialize Firestore client
-        db = firestore.Client()
+        # Initialize Firestore client with specific database ID
+        db = firestore.Client(database='adagio-teas-visitor-ids')
         
         # Reference to the collection
-        collection_ref = db.collection('adagio-teas-visitor-ids')
+        collection_ref = db.collection('visitor-mappings')
         
         # Batch update for efficiency (Firestore batch limit is 500 operations)
         batch_size = 500
