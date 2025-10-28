@@ -36,7 +36,8 @@ gcloud functions deploy $FUNCTION_NAME \
   --memory 256MB \
   --timeout 540s \
   --region $REGION \
-  --project $PROJECT_ID
+  --project $PROJECT_ID \
+  --set-env-vars LOOKBACK_DAYS=3
 
 # Get the function URL
 FUNCTION_URL="https://$REGION-$PROJECT_ID.cloudfunctions.net/$FUNCTION_NAME"

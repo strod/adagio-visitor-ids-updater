@@ -24,6 +24,7 @@ GET /api/visitor-id/{user_id}
 
 import json
 import logging
+import os
 from datetime import datetime
 from typing import List, Dict, Any
 
@@ -40,12 +41,14 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def get_user_visitor_pairs() -> List[Dict[str, Any]]:
+def get_user_visitor_pairs(lookback_days: int = 3) -> List[Dict[str, Any]]:
     """
     Retrieve user-visitor ID pairs from BigQuery.
     
     This function executes a query to get the latest user-visitor ID mappings.
-    You should replace the query with your actual BigQuery query.
+    
+    Args:
+        lookback_days (int): Number of days to look back for data (default: 3)
     
     Returns:
         List[Dict[str, Any]]: List of dictionaries containing user_id and visitor_id pairs
@@ -53,15 +56,14 @@ def get_user_visitor_pairs() -> List[Dict[str, Any]]:
     Raises:
         GoogleCloudError: If there's an error executing the BigQuery query
     """
-    logger.info("Starting to retrieve user-visitor ID pairs from BigQuery")
+    logger.info(f"Starting to retrieve user-visitor ID pairs from BigQuery (lookback: {lookback_days} days)")
     
     try:
         # Initialize BigQuery client
         client = bigquery.Client()
         
-        # TODO: Replace this query with your actual BigQuery query
-        # This is a placeholder query - you should modify it based on your data source
-        query = """
+        # BigQuery query with configurable lookback period
+        query = f"""
         SELECT
             user_id,
             visitor_id
@@ -76,7 +78,7 @@ def get_user_visitor_pairs() -> List[Dict[str, Any]]:
                 user_pseudo_id AS visitor_id,
                 event_timestamp
                 FROM `retail-api-397423.analytics_293415264.events_*`
-                WHERE _TABLE_SUFFIX >= FORMAT_DATE("%Y%m%d", DATE_SUB(CURRENT_DATE(), INTERVAL 3 DAY))
+                WHERE _TABLE_SUFFIX >= FORMAT_DATE("%Y%m%d", DATE_SUB(CURRENT_DATE(), INTERVAL {lookback_days} DAY))
             )
             WHERE user_id IS NOT NULL
         )
@@ -180,7 +182,7 @@ def adagio_visitor_ids_updater(request):
     It retrieves user-visitor ID pairs and updates the Firestore database.
     
     Args:
-        request: The HTTP request object (unused for scheduled functions)
+        request: The HTTP request object (can contain lookback_days parameter)
         
     Returns:
         dict: Response containing execution status and statistics
@@ -189,9 +191,30 @@ def adagio_visitor_ids_updater(request):
     logger.info("Starting Adagio Visitor IDs Updater function")
     
     try:
+        # Get lookback_days from request body or environment variable
+        lookback_days = 3  # Default value
+        
+        if request and hasattr(request, 'get_json'):
+            try:
+                request_data = request.get_json()
+                if request_data and 'lookback_days' in request_data:
+                    lookback_days = int(request_data['lookback_days'])
+                    logger.info(f"Using lookback_days from request: {lookback_days}")
+            except Exception as e:
+                logger.warning(f"Could not parse request JSON: {e}")
+        
+        # Check environment variable as fallback
+        env_lookback = os.environ.get('LOOKBACK_DAYS')
+        if env_lookback:
+            try:
+                lookback_days = int(env_lookback)
+                logger.info(f"Using lookback_days from environment: {lookback_days}")
+            except ValueError:
+                logger.warning(f"Invalid LOOKBACK_DAYS environment variable: {env_lookback}")
+        
         # Step 1: Retrieve user-visitor ID pairs
-        logger.info("Step 1: Retrieving user-visitor ID pairs from BigQuery")
-        user_visitor_pairs = get_user_visitor_pairs()
+        logger.info(f"Step 1: Retrieving user-visitor ID pairs from BigQuery (lookback: {lookback_days} days)")
+        user_visitor_pairs = get_user_visitor_pairs(lookback_days)
         
         if not user_visitor_pairs:
             logger.warning("No user-visitor ID pairs found to update")
@@ -215,6 +238,7 @@ def adagio_visitor_ids_updater(request):
             'status': 'success',
             'message': f'Successfully updated {len(user_visitor_pairs)} records',
             'records_processed': len(user_visitor_pairs),
+            'lookback_days': lookback_days,
             'execution_time_seconds': execution_time,
             'timestamp': start_time.isoformat()
         }

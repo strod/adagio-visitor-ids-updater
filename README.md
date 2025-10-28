@@ -41,20 +41,17 @@ adagio-visitor-ids-updater/
 
 ### Configuration
 
-1. **Update BigQuery Query**: Modify the query in `main.py` to match your data source:
-   ```python
-   query = """
-   SELECT 
-       user_id,
-       visitor_id,
-       updated_at
-   FROM `your-project.your_dataset.your_table`
-   WHERE updated_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
-   ORDER BY updated_at DESC
-   """
-   ```
+1. **Configure Lookback Period**: Set how many days to look back for data:
+   - **Environment Variable**: `LOOKBACK_DAYS=3` (default: 3 days)
+   - **Request Parameter**: `{"lookback_days": 7}` in HTTP request body
+   - **Deployment**: Update `deploy.sh` or `cloudbuild.yaml`
 
 2. **Configure Firestore Collection**: The function updates the `adagio-teas-visitor-ids` collection. Ensure this collection exists in your Firestore database.
+
+3. **BigQuery Query**: The query automatically uses the configured lookback period:
+   ```sql
+   WHERE _TABLE_SUFFIX >= FORMAT_DATE("%Y%m%d", DATE_SUB(CURRENT_DATE(), INTERVAL {lookback_days} DAY))
+   ```
 
 ### Deployment
 
@@ -161,8 +158,21 @@ All errors are logged with detailed information for debugging.
 # Install dependencies
 pip install -r requirements.txt
 
-# Test the function locally
+# Test the function locally (uses default 3-day lookback)
 python -c "from main import adagio_visitor_ids_updater; print(adagio_visitor_ids_updater(None))"
+
+# Test with custom lookback period
+python -c "
+from main import adagio_visitor_ids_updater
+import json
+class MockRequest:
+    def get_json(self):
+        return {'lookback_days': 7}
+print(adagio_visitor_ids_updater(MockRequest()))
+"
+
+# Test with environment variable
+LOOKBACK_DAYS=5 python -c "from main import adagio_visitor_ids_updater; print(adagio_visitor_ids_updater(None))"
 ```
 
 ### Code Quality
