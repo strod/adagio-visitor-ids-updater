@@ -8,6 +8,18 @@ This function:
 1. Executes a query to retrieve user-visitor ID pairs
 2. Updates the 'adagio-teas-visitor-ids' Firestore database
 3. Provides comprehensive logging for monitoring and debugging
+
+Firestore Structure (Optimized for Lookup API):
+- Collection: 'adagio-teas-visitor-ids'
+- Document ID: user_id (for O(1) lookup performance)
+- Document fields:
+  - visitor_id: The visitor ID to return
+  - last_updated: Timestamp for monitoring
+  - source_updated_at: Data lineage timestamp
+
+Lookup API Example:
+GET /api/visitor-id/{user_id}
+- Returns: {"visitor_id": "abc123"} or 404 if not found
 """
 
 import json
@@ -50,13 +62,25 @@ def get_user_visitor_pairs() -> List[Dict[str, Any]]:
         # TODO: Replace this query with your actual BigQuery query
         # This is a placeholder query - you should modify it based on your data source
         query = """
-        SELECT 
+        SELECT
             user_id,
-            visitor_id,
-            updated_at
-        FROM `your-project.your_dataset.your_table`
-        WHERE updated_at >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY)
-        ORDER BY updated_at DESC
+            visitor_id
+        FROM (
+            SELECT
+                user_id,
+                visitor_id,
+                ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY event_timestamp DESC) AS rn
+            FROM (
+                SELECT 
+                COALESCE(CAST(user_id AS INT64), (SELECT value.int_value FROM UNNEST(user_properties) WHERE KEY='user_id_crm')) AS user_id,
+                user_pseudo_id AS visitor_id,
+                event_timestamp
+                FROM `retail-api-397423.analytics_293415264.events_*`
+                WHERE _TABLE_SUFFIX >= FORMAT_DATE("%Y%m%d", DATE_SUB(CURRENT_DATE(), INTERVAL 3 DAY))
+            )
+            WHERE user_id IS NOT NULL
+        )
+        WHERE rn=1
         """
         
         logger.info(f"Executing BigQuery query: {query}")
@@ -71,7 +95,7 @@ def get_user_visitor_pairs() -> List[Dict[str, Any]]:
             user_visitor_pairs.append({
                 'user_id': row.user_id,
                 'visitor_id': row.visitor_id,
-                'updated_at': row.updated_at.isoformat() if row.updated_at else None
+                'updated_at': datetime.utcnow().isoformat()  # Use current timestamp since query doesn't return updated_at
             })
         
         logger.info(f"Successfully retrieved {len(user_visitor_pairs)} user-visitor ID pairs")
@@ -89,6 +113,11 @@ def update_firestore_database(user_visitor_pairs: List[Dict[str, Any]]) -> None:
     """
     Update the Firestore database with user-visitor ID pairs.
     
+    Optimized for lookup API:
+    - Document ID = user_id (for O(1) lookups)
+    - Document contains visitor_id as primary field
+    - Minimal data structure for fast API responses
+    
     Args:
         user_visitor_pairs (List[Dict[str, Any]]): List of user-visitor ID pairs to update
         
@@ -104,30 +133,36 @@ def update_firestore_database(user_visitor_pairs: List[Dict[str, Any]]) -> None:
         # Reference to the collection
         collection_ref = db.collection('adagio-teas-visitor-ids')
         
-        # Batch update for efficiency
-        batch = db.batch()
-        updated_count = 0
+        # Batch update for efficiency (Firestore batch limit is 500 operations)
+        batch_size = 500
+        total_updated = 0
         
-        for pair in user_visitor_pairs:
-            # Use user_id as document ID for easy lookup
-            doc_ref = collection_ref.document(str(pair['user_id']))
+        for i in range(0, len(user_visitor_pairs), batch_size):
+            batch = db.batch()
+            batch_pairs = user_visitor_pairs[i:i + batch_size]
             
-            # Prepare document data
-            doc_data = {
-                'user_id': pair['user_id'],
-                'visitor_id': pair['visitor_id'],
-                'last_updated': datetime.utcnow(),
-                'source_updated_at': pair.get('updated_at')
-            }
+            for pair in batch_pairs:
+                # Use user_id as document ID for O(1) lookup performance
+                doc_ref = collection_ref.document(str(pair['user_id']))
+                
+                # Optimized document structure for lookup API
+                # Minimal fields to reduce payload size and improve performance
+                doc_data = {
+                    'visitor_id': pair['visitor_id'],  # Primary field for API response
+                    'last_updated': datetime.utcnow(),  # For monitoring/debugging
+                    'source_updated_at': pair.get('updated_at')  # For data lineage
+                }
+                
+                # Use merge=True to update existing documents or create new ones
+                batch.set(doc_ref, doc_data, merge=True)
             
-            # Add to batch
-            batch.set(doc_ref, doc_data, merge=True)
-            updated_count += 1
+            # Commit this batch
+            batch.commit()
+            total_updated += len(batch_pairs)
+            
+            logger.info(f"Processed batch {i//batch_size + 1}: {len(batch_pairs)} records")
         
-        # Commit the batch
-        batch.commit()
-        
-        logger.info(f"Successfully updated {updated_count} records in Firestore")
+        logger.info(f"Successfully updated {total_updated} records in Firestore")
         
     except GoogleCloudError as e:
         logger.error(f"Firestore error occurred: {str(e)}")

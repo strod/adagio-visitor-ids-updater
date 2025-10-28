@@ -94,17 +94,25 @@ adagio-visitor-ids-updater/
 3. **Database Update**: Batch updates Firestore collection
 4. **Logging**: Comprehensive logging throughout the process
 
-### Firestore Schema
+### Firestore Schema (Optimized for Lookup API)
 
-Each document in the `adagio-teas-visitor-ids` collection has the following structure:
+The Firestore structure is optimized for fast lookups:
+
+**Collection**: `adagio-teas-visitor-ids`
+**Document ID**: `user_id` (for O(1) lookup performance)
+**Document Fields**:
 ```json
 {
-  "user_id": "string",
-  "visitor_id": "string", 
-  "last_updated": "timestamp",
-  "source_updated_at": "string"
+  "visitor_id": "string",           // Primary field for API response
+  "last_updated": "timestamp",       // For monitoring/debugging
+  "source_updated_at": "string"     // For data lineage
 }
 ```
+
+**Lookup API Usage**:
+- **Endpoint**: `GET /api/visitor-id/{user_id}`
+- **Response**: `{"visitor_id": "abc123"}` or `404` if not found
+- **Performance**: O(1) lookup time using document ID
 
 ### Logging
 
